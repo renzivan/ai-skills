@@ -23,5 +23,5 @@ Beyond Claude Code built-ins (`code-review`, `verify`, `run`), these must be ins
 
 - [graphify](https://github.com/safishamsi/graphify): codebase knowledge graph (step 1 context, step 6 update).
 - [`grill-with-docs`](../grill-with-docs/) (this repo): brainstorm and grill, `CONTEXT.md`/ADR updates (step 1).
-- [`html-artifacts`](../html-artifacts/) (this repo): renders the plan as self-contained HTML (step 2).
+- `html-artifacts` (by [margibs](https://github.com/margibs), not in this repo): renders the plan as self-contained HTML (step 2).
 - [superpowers](https://github.com/obra/superpowers) plugin: `writing-plans` (step 2), `test-driven-development` (step 3), `verification-before-completion` and `requesting-code-review` (step 4).

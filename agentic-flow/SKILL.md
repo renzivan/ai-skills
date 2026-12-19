@@ -18,7 +18,7 @@ Then invoke `grill-with-docs` and spend the human's time only on intent: problem
 
 ### 2. Plan doc — ZERO ASSUMPTIONS
 
-Invoke `superpowers:writing-plans` to structure the plan, then render it with the `html-artifacts` skill as a single self-contained HTML file at `docs/plans/<slug>.html`. HTML, not markdown — layout carries the phases, the task checklist, and the Open Questions so the human can scan and approve fast.
+Invoke `superpowers:writing-plans` to structure the plan, then write it yourself as a single self-contained HTML file at `docs/plans/<slug>.html` (inline CSS and JS, no build step, opens straight from disk). HTML, not markdown — layout carries the phases, the task checklist, and the Open Questions so the human can scan and approve fast.
 
 - The doc MUST contain an **Open Questions** section, visually distinct.
 - Any unknown, default, or "I'll assume X" → goes in Open Questions, NOT filled by guess.

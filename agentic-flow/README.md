@@ -10,7 +10,7 @@ Say "agentic flow", `/agentic-flow`, "do this agentically" or "plan it then buil
 ## The pipeline
 
 1. **Brainstorm and grill**: answers what the codebase can answer with graphify, then grills you on intent only (problem, users, edge cases, constraints). No code.
-2. **Plan doc**: an HTML plan published as a claude.ai artifact (or a local `docs/plans/<slug>.html` where publishing is off) with a visually distinct Open Questions section; every open question is asked before building.
+2. **Plan doc**: a self-contained HTML plan at `docs/plans/<slug>.html` (also published as a claude.ai artifact where that is available and allowed) with a visually distinct Open Questions section; every open question is asked before building.
 3. **Implement**: test first, one commit per completed plan task, and it stops to ask on any ambiguity.
 4. **Review**: a fresh reviewer agent runs the app and tests and audits the diff, reporting findings without fixing them.
 5. **Fix loop**: the builder fixes, and a new reviewer re-checks until clean.
@@ -23,4 +23,5 @@ Beyond Claude Code built-ins (`code-review`, `verify`, `run`), these must be ins
 
 - [graphify](https://github.com/safishamsi/graphify): codebase knowledge graph (step 1 context, step 6 update).
 - [`grill-with-docs`](../grill-with-docs/) (this repo): brainstorm and grill, `CONTEXT.md`/ADR updates (step 1).
+- [`html-artifacts`](../html-artifacts/) (this repo): renders the plan as self-contained HTML (step 2).
 - [superpowers](https://github.com/obra/superpowers) plugin: `writing-plans` (step 2), `test-driven-development` (step 3), `verification-before-completion` and `requesting-code-review` (step 4).

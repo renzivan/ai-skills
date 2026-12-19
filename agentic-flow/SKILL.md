@@ -18,7 +18,7 @@ Then invoke `grill-with-docs` and spend the human's time only on intent: problem
 
 ### 2. Plan doc — ZERO ASSUMPTIONS
 
-Invoke `superpowers:writing-plans` to structure the plan, then publish it as a claude.ai artifact (the built-in Artifact tool), so it shows on the user's Artifacts page, and give the link. If the workspace `CLAUDE.md` forbids publishing or no Artifact tool is available, write it instead as a single self-contained HTML file at `docs/plans/<slug>.html` and give its full path. HTML, not markdown — layout carries the phases, the task checklist, and the Open Questions so the human can scan and approve fast.
+Invoke `superpowers:writing-plans` to structure the plan, then render it with the `html-artifacts` skill as a single self-contained HTML file at `docs/plans/<slug>.html` and give its full path. Where the claude.ai Artifact tool is available and the workspace `CLAUDE.md` allows publishing, also publish it as an artifact and give the link. HTML, not markdown — layout carries the phases, the task checklist, and the Open Questions so the human can scan and approve fast.
 
 - The doc MUST contain an **Open Questions** section, visually distinct.
 - Any unknown, default, or "I'll assume X" → goes in Open Questions, NOT filled by guess.

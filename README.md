@@ -2,6 +2,17 @@
 
 Personal collection of agent skills.
 
+| Skill | What it does |
+| --- | --- |
+| [`agentic-flow`](agentic-flow/) | End-to-end build pipeline: brainstorm and grill the idea, write a plan with zero assumptions, implement with TDD, then hand to a separate reviewer agent to verify and audit. |
+| [`brand-canvas`](brand-canvas/) | Builds a brand identity and website visual design in approved stages: marks, colour and type system, home page mockups, wordmark typefaces, applied back to the mockups. |
+| [`grill-with-docs`](grill-with-docs/) | Stress-tests a plan against the existing domain model, sharpens terminology, and updates `CONTEXT.md` and ADRs as decisions land. |
+| [`html-artifacts`](html-artifacts/) | Produces a self-contained HTML file instead of Markdown when layout, comparison or interactivity carries the information: reviews, plans, reports, prototypes, decks. |
+| [`meepo`](meepo/) | Turns one Claude Code session into your commander: you talk only to it, it hands every change to background worker agents in their own git worktrees, checks their proof, keeps a board on disk and reports back in outcomes. Run it from a workspace folder whose `CLAUDE.md` lists the allowed projects. |
+| [`refactor-with-docs`](refactor-with-docs/) | Finds deepening and refactoring opportunities guided by `CONTEXT.md` and `docs/adr/`, backfills those docs from shipped work, and emits a refactor checklist (`CONVENTIONS.md`) agents follow. |
+
+Install a skill by copying or symlinking its folder into `~/.claude/skills/`.
+
 ## agentic-flow requirements
 
 `agentic-flow` orchestrates other skills. Beyond Claude Code built-ins (`code-review`, `verify`, `run`), these must be installed:

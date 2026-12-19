@@ -11,16 +11,8 @@ Personal collection of agent skills.
 | [`meepo`](meepo/) | Turns one Claude Code session into your commander: you talk only to it, it hands every change to background worker agents in their own git worktrees, checks their proof, keeps a board on disk and reports back in outcomes. Run it from a workspace folder whose `CLAUDE.md` lists the allowed projects. |
 | [`refactor-with-docs`](refactor-with-docs/) | Finds deepening and refactoring opportunities guided by `CONTEXT.md` and `docs/adr/`, backfills those docs from shipped work, and emits a refactor checklist (`CONVENTIONS.md`) agents follow. |
 
+Each folder has its own README with requirements and details.
 Install a skill by copying or symlinking its folder into `~/.claude/skills/`.
-
-## agentic-flow requirements
-
-`agentic-flow` orchestrates other skills. Beyond Claude Code built-ins (`code-review`, `verify`, `run`), these must be installed:
-
-- [graphify](https://github.com/safishamsi/graphify) — codebase knowledge graph (step 1 context, step 6 update)
-- `grill-with-docs` (this repo) — brainstorm + grill, CONTEXT.md/ADR updates (step 1)
-- `html-artifacts` — render plan as self-contained HTML (step 2)
-- [superpowers](https://github.com/obra/superpowers) plugin — `writing-plans` (step 2), `test-driven-development` (step 3), `verification-before-completion` + `requesting-code-review` (step 4)
 
 ## Good to have
 

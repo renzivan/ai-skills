@@ -3,7 +3,7 @@ name: refactor-with-docs
 description: Find deepening opportunities in a codebase, informed by the domain language in CONTEXT.md and the decisions in docs/adr/, seed those docs from already-decided work, and emit a wired refactor checklist (CONVENTIONS.md) agents actually follow. Use when the user wants to improve architecture, find refactoring opportunities, consolidate tightly-coupled modules, make a codebase more testable and AI-navigable, backfill CONTEXT.md / ADRs from shipped findings, or produce a followed CONVENTIONS.md / style-guide / refactor checklist.
 ---
 
-# Improve Codebase Architecture
+# Refactor with docs
 
 Surface architectural friction and propose **deepening opportunities** — refactors that turn shallow modules into deep ones. The aim is testability and AI-navigability.
 

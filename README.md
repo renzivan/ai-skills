@@ -6,6 +6,7 @@ Personal collection of agent skills.
 | --- | --- |
 | [`agentic-flow`](agentic-flow/) | End-to-end build pipeline: brainstorm and grill the idea, write a plan with zero assumptions, implement with TDD, then hand to a separate reviewer agent to verify and audit. |
 | [`brand-canvas`](brand-canvas/) | Builds a brand identity and website visual design in approved stages: marks, colour and type system, home page mockups, wordmark typefaces, applied back to the mockups. |
+| [`e2e-test-report`](e2e-test-report/) | Tests a task, PR, branch or URL end to end in a real browser, for any web app, and proves it with a self-contained HTML report: PASS/FAIL per step, screenshots with boxes on what was clicked, phone and desktop widths. |
 | [`grill-with-docs`](grill-with-docs/) | Stress-tests a plan against the existing domain model, sharpens terminology, and updates `CONTEXT.md` and ADRs as decisions land. |
 | [`html-artifacts`](html-artifacts/) | Produces a self-contained HTML file instead of Markdown when layout, comparison or interactivity carries the information: reviews, plans, reports, prototypes, decks. |
 | [`meepo`](meepo/) | Turns one Claude Code session into your commander: you talk only to it, it hands every change to background worker agents in their own git worktrees, checks their proof, keeps a board on disk and reports back in outcomes. Run it from a workspace folder whose `CLAUDE.md` lists the allowed projects. |

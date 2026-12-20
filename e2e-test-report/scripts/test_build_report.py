@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""Self-check for build_report.py: python3 scripts/test_build_report.py"""
+"""Self-check for build_report.py and run.py: python3 scripts/test_build_report.py"""
 import json
 import os
+import shutil
 import struct
 import sys
 import tempfile
 import zlib
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 sys.dont_write_bytecode = True  # keep __pycache__ out of the skill folder
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_report import ManifestError, build  # noqa: E402
+import run as e2e_run  # noqa: E402
 
 
 def png(path, w, h):
@@ -67,8 +71,28 @@ def main():
     ok = {**base, 'steps': [base['steps'][0]]}
     assert '<strong>PASS</strong><span>1 passed, 0 failed</span>' in run(tmp, ok)
 
+    assert 'Base URL' in page and 'Console errors (0)' in page and '>Device<' not in page, 'web meta unchanged'
+
+    # A mobile run that could not go on: BLOCKED banner, device and build in the meta, app log heading.
+    png(os.path.join(tmp, 'ios.png'), 67, 146)  # a 402x874 pt screen at 1/6 scale
+    ios = {'src': 'ios.png', 'label': 'iPhone 17 Pro · iOS 26.4 · Simulator', 'viewport': {'w': 402, 'h': 874},
+           'marks': [{'x': 20, 'y': 437, 'w': 362, 'h': 44}]}
+    mobile = {k: v for k, v in base.items() if k != 'base_url'}
+    mobile.update(device='iPhone 17 Pro · iOS 26.4 · Simulator', build='Debug, dev server',
+                  console_errors=['app crashed'],
+                  steps=[{'title': 'Opens', 'status': 'PASS', 'shots': [ios]},
+                         {'title': 'Find the plugged-in phone', 'status': 'blocked', 'caption': 'No iPhone found.'}])
+    page = run(tmp, mobile)
+    assert '<strong>BLOCKED</strong><span>1 passed, 0 failed, 1 blocked</span>' in page, 'blocked banner'
+    assert 'class="banner blocked"' in page and 'class="step blocked"' in page
+    assert '<dt>Device</dt><dd>iPhone 17 Pro · iOS 26.4 · Simulator</dd>' in page and '<dt>Build</dt>' in page
+    assert 'Base URL' not in page and 'App log errors (1)' in page, 'mobile meta and log heading'
+    assert '--r:0.4600' in page and 'top:50.000%' in page, 'portrait shot capped, marks in points'
+    failed_and_blocked = {**mobile, 'steps': mobile['steps'] + [{'title': 'y', 'status': 'FAIL'}]}
+    assert '<strong>FAIL</strong>' in run(tmp, failed_and_blocked), 'a failure outranks blocked'
+
     bad_status = {**base, 'steps': [{'title': 'x', 'status': 'MAYBE'}]}
-    expect_error(tmp, bad_status, "status 'MAYBE' must be one of PASS, FAIL, NOTE")
+    expect_error(tmp, bad_status, "status 'MAYBE' must be one of PASS, FAIL, NOTE, BLOCKED")
     expect_error(tmp, {**base, 'steps': [{'title': 'x', 'status': 'PASS', 'shots': [{'src': 'nope.png'}]}]},
                  'image not found')
     expect_error(tmp, {**base, 'steps': [{'title': 'x', 'status': 'PASS',
@@ -81,7 +105,100 @@ def main():
     expect_error(tmp, {**base, 'steps': [{'title': 'x', 'status': 'PASS',
                                           'shots': [{**desk, 'marks': [{'x': 10, 'y': 820, 'w': 50, 'h': 20}]}]}]},
                  'outside the 1280x800 screenshot')
-    print('ok: build_report self-check passed')
+    check_stats(tmp, base)
+    check_token_reader(Path(tmp) / 'projects')
+    check_finish_and_index(Path(tmp))
+    shutil.rmtree(tmp)
+    print('ok: build_report and run self-check passed')
+
+
+def check_stats(tmp, base):
+    stats = {'started': '2026-12-21T14:30:00+08:00', 'ended': '2026-12-21T14:36:12+08:00', 'duration_s': 372,
+             'input_tokens': 2000, 'cache_write_tokens': 20000, 'cache_read_tokens': 162000, 'output_tokens': 0,
+             'cost_usd': 0.4123, 'tool_calls': 38}
+    page = run(tmp, {**base, 'stats': stats})
+    assert '<p class="stats">⏱ 6m 12s (14:30–14:36) · 184k tokens (162k cached) · ~$0.41 est. · 38 tool calls</p>' in page, 'stats line'
+    no_tokens = {k: stats[k] for k in ('started', 'ended', 'duration_s')}
+    assert '⏱ 6m 12s (14:30–14:36) · tokens: not available on this tool</p>' in run(tmp, {**base, 'stats': no_tokens})
+    unknown_cost = {**stats, 'cost_usd': None}
+    assert '(162k cached) · 38 tool calls' in run(tmp, {**base, 'stats': unknown_cost}), 'no cost for an unknown model'
+    assert 'class="stats"' not in run(tmp, base), 'no stats, no line'
+
+
+def check_token_reader(projects):
+    started = datetime.now(timezone.utc) - timedelta(seconds=5)
+    run_id = f'e2e-run-{started:%Y%m%dT%H%M%SZ}-feedbeef'
+    usage = lambda i, w, r, o, **x: {'input_tokens': i, 'cache_creation_input_tokens': w,
+                                      'cache_read_input_tokens': r, 'output_tokens': o, **x}
+    msg = lambda mid, model, u, *blocks: {'type': 'assistant', 'timestamp': '2026-12-21T10:00:01Z', 'message': {
+        'id': mid, 'model': model, 'usage': u, 'content': [{'type': t, 'id': i} for t, i in blocks]}}
+    marker = {'type': 'user', 'timestamp': '2026-12-21T10:00:00Z', 'message': {
+        'content': [{'type': 'tool_result', 'content': f'{run_id} start ...'}]}}
+    write = lambda path, *rows: (path.parent.mkdir(parents=True, exist_ok=True),
+                                 path.write_text(''.join(json.dumps(r) + '\n' for r in rows)))
+    b = usage(10, 100, 1000, 50, cache_creation={'ephemeral_1h_input_tokens': 0})
+    write(projects / 'proj' / 'sess.jsonl',
+          msg('before', 'claude-opus-5-5', usage(9999, 9999, 9999, 9999), ('tool_use', 't0')),  # before the marker
+          marker,
+          msg('B', 'claude-opus-5-5', b, ('thinking', None)),  # one API message, written as two lines
+          msg('B', 'claude-opus-5-5', b, ('tool_use', 't1')),
+          {'type': 'assistant', 'message': {'id': 'S', 'model': '<synthetic>', 'usage': usage(1, 1, 1, 1)}},
+          msg('C', 'claude-opus-5-5', usage(5, 0, 2000, 20), ('tool_use', 't2')))
+    sub = projects / 'proj' / 'sess' / 'subagents'
+    write(sub / 'agent-x.jsonl', msg('D', 'claude-haiku-5-5', usage(1, 0, 500, 5), ('tool_use', 't3')))
+    (sub / 'agent-x.meta.json').write_text(json.dumps({'toolUseId': 't2'}))  # spawned during the run: counted
+    write(sub / 'agent-y.jsonl', msg('E', 'claude-opus-5-5', usage(7777, 0, 0, 7777)))
+    (sub / 'agent-y.meta.json').write_text(json.dumps({'toolUseId': 't0'}))  # spawned before the run: not counted
+    later = {**marker, 'timestamp': '2026-12-21T11:00:00Z'}
+    write(projects / 'proj' / 'other.jsonl', later, msg('F', 'claude-opus-5-5', usage(8888, 0, 0, 8888)))
+
+    got = e2e_run.claude_code(run_id, started, projects, session=None)
+    assert got and {k: got[k] for k in ('input_tokens', 'cache_write_tokens', 'cache_read_tokens', 'output_tokens',
+                                        'model_calls', 'tool_calls')} == {
+        'input_tokens': 16, 'cache_write_tokens': 100, 'cache_read_tokens': 3500, 'output_tokens': 75,
+        'model_calls': 3, 'tool_calls': 3}, f'token sums: {got}'
+    # opus 5.5: 10*4 + 100*5 + 1000*0.2 + 50*20 and 5*4 + 2000*0.2 + 20*20; haiku 5.5: 1*0.1 + 500*0.01 + 5*0.5
+    assert got['cost_usd'] == round((1740 + 820 + 7.6) / 1e6, 4) and got['models'] == ['claude-haiku-5-5', 'claude-opus-5-5']
+    assert e2e_run.claude_code(run_id, started, projects, session='sess')['model_calls'] == 3, 'session id narrows the search'
+    assert e2e_run.claude_code('e2e-run-nope', started, projects, session=None) is None, 'no marker, no tokens'
+    write(sub / 'agent-x.jsonl', msg('D', 'claude-unknown-9', usage(1, 0, 500, 5)))
+    assert e2e_run.claude_code(run_id, started, projects, session=None)['cost_usd'] is None, 'unknown model: no cost'
+    assert e2e_run.message_cost('claude-opus-5-5', usage(0, 0, 0, 1000, speed='fast')) == 0.04, 'fast mode is 2x'
+
+
+def check_finish_and_index(tmp):
+    root = tmp / 'reports'
+    started = datetime.now(timezone.utc) - timedelta(seconds=75)
+    run_id = f'e2e-run-{started:%Y%m%dT%H%M%SZ}-0badcafe'
+    work = tmp / f'{run_id}-abc'
+    (work / 'shots').mkdir(parents=True)
+    png(str(work / 'shots' / 'a.png'), 64, 40)
+    manifest = {'title': 'Checkout: pay/confirm', 'env': 'staging', 'base_url': 'https://staging.example.com',
+                'steps': [{'title': 'Pay', 'status': 'PASS', 'shots': [{'src': 'shots/a.png'}]},
+                          {'title': 'Info', 'status': 'NOTE'}]}
+    (work / 'manifest.json').write_text(json.dumps(manifest))
+    out, stats = e2e_run.finish(run_id, str(work / 'manifest.json'), root=root, readers=[lambda *a: None])
+    local = started.astimezone()
+    assert out == root / 'staging.example.com' / f'{local:%Y-%m-%d %H%M} Checkout- pay-confirm - STAGING - PASS.html', out
+    assert 'tokens: not available on this tool' in out.read_text() and 70 <= stats['duration_s'] <= 120
+    assert not work.exists(), 'working folder deleted'
+    rec = json.loads((root / 'runs.jsonl').read_text())
+    assert (rec['project'], rec['outcome'], rec['passed'], rec['notes'], rec['screenshots'], rec['output_tokens'] if 'output_tokens' in rec else None) == (
+        'staging.example.com', 'PASS', 1, 1, 1, None), rec
+
+    # An older run filed elsewhere, with tokens, appended later: the index still lists newest first.
+    other = {**rec, 'date': '2020-01-02T03:04:05+00:00', 'feature': 'Older <run>', 'report': '/elsewhere/Old run.html',
+             'input_tokens': 1000, 'cache_write_tokens': 0, 'cache_read_tokens': 9000, 'output_tokens': 400,
+             'cost_usd': 0.0123, 'tool_calls': 4, 'outcome': 'FAIL'}
+    with open(root / 'runs.jsonl', 'a') as f:
+        f.write(json.dumps(other) + '\n')
+    e2e_run.write_index(root)
+    index = (root / 'index.html').read_text()
+    assert index.index('Checkout: pay/confirm') < index.index('Older &lt;run&gt;'), 'newest first, escaped'
+    assert f'href="staging.example.com/{local:%Y-%m-%d}%20' in index, 'relative link inside the reports folder'
+    assert 'href="file:///elsewhere/Old%20run.html"' in index, 'absolute link outside it'
+    assert '<td>10k</td><td>9k</td><td>~$0.01</td><td>4</td>' in index and '<td>—</td><td>—</td><td>—</td><td>—</td>' in index
+    assert '2 runs, newest first' in index
 
 
 if __name__ == '__main__':

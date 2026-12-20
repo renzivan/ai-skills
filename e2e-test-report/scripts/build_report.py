@@ -4,9 +4,10 @@
     python3 build_report.py manifest.json "out/Checkout test - STAGING.html"
 
 Screenshots are embedded as base64, so the report opens from disk with no
-network. Marks are {x, y, w, h, label?} in CSS pixels of the shot's viewport
-and are drawn as an HTML overlay positioned in percentages, so they stay on
-the clicked element at any display size. Image paths are relative to the
+network. Marks are {x, y, w, h, label?} in the units of the shot's viewport
+(CSS px on the web, points on iOS, pixels on Android) and are drawn as an HTML
+overlay positioned in percentages, so they stay on the clicked element at any
+display size. Image paths are relative to the
 manifest's folder. See SKILL.md for the manifest format.
 """
 import base64
@@ -17,7 +18,7 @@ import struct
 import sys
 from datetime import datetime
 
-STATUSES = ('PASS', 'FAIL', 'NOTE')
+STATUSES = ('PASS', 'FAIL', 'NOTE', 'BLOCKED')
 MIME = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp'}
 
 
@@ -111,6 +112,38 @@ def validate(m, base):
     return steps
 
 
+def outcome(steps):
+    # A failure with evidence outranks a run that could not go on.
+    statuses = {s['status'] for s in steps}
+    return 'FAIL' if 'FAIL' in statuses else 'BLOCKED' if 'BLOCKED' in statuses else 'PASS'
+
+
+def fmt_k(n):
+    return f'{n}' if n < 1000 else f'{n / 1000:.0f}k' if n < 999_500 else f'{n / 1e6:.1f}M'
+
+
+def fmt_duration(s):
+    s = int(round(s))
+    return f'{s // 3600}h {s % 3600 // 60}m' if s >= 3600 else f'{s // 60}m {s % 60}s' if s >= 60 else f'{s}s'
+
+
+def stats_line(st):
+    """'⏱ 6m 12s (14:30–14:36) · 184k tokens (162k cached) · ~$0.41 est. · 38 tool calls', or '' without stats."""
+    if not isinstance(st, dict) or _num(st.get('duration_s')) is None:
+        return ''
+    clock = lambda k: datetime.fromisoformat(st[k]).strftime('%H:%M') if st.get(k) else '?'
+    parts = [f'⏱ {fmt_duration(st["duration_s"])} ({clock("started")}–{clock("ended")})']
+    if _num(st.get('output_tokens')) is None:
+        parts.append('tokens: not available on this tool')
+    else:
+        total = sum(st.get(k) or 0 for k in ('input_tokens', 'cache_write_tokens', 'cache_read_tokens', 'output_tokens'))
+        parts.append(f'{fmt_k(total)} tokens ({fmt_k(st.get("cache_read_tokens") or 0)} cached)')
+        if _num(st.get('cost_usd')) is not None:
+            parts.append(f'~${st["cost_usd"]:.2f} est.')
+        parts.append(f'{st.get("tool_calls") or 0} tool calls')
+    return ' · '.join(parts)
+
+
 def pct(v, whole):
     return f'{v / whole * 100:.3f}%'
 
@@ -125,7 +158,8 @@ def render_shot(shot, alt):
         for n, mk in enumerate(shot['marks'], 1))
     label = f'<figcaption>{e(shot["label"])}</figcaption>' if shot['label'] else ''
     # flex-grow = aspect ratio, so shots in one row share a height (a phone shot sits narrow beside a desktop one).
-    return (f'<figure style="flex:{shot["w"] / shot["h"]:.4f} 1 0">{label}'
+    # --r caps the width so a tall phone shot is never taller than the window.
+    return (f'<figure style="flex:{shot["w"] / shot["h"]:.4f} 1 0;--r:{shot["w"] / shot["h"]:.4f}">{label}'
             f'<div class="frame"><img src="{shot["uri"]}" alt="{e(alt)}">{marks}</div></figure>')
 
 
@@ -134,14 +168,22 @@ def render(m, steps):
     passed = sum(s['status'] == 'PASS' for s in steps)
     failed = sum(s['status'] == 'FAIL' for s in steps)
     notes = sum(s['status'] == 'NOTE' for s in steps)
-    outcome = 'FAIL' if failed else 'PASS'
-    counts = f'{passed} passed, {failed} failed' + (f', {notes} note{"s" * (notes != 1)}' if notes else '')
+    blocked = sum(s['status'] == 'BLOCKED' for s in steps)
+    result = outcome(steps)
+    counts = (f'{passed} passed, {failed} failed' + (f', {blocked} blocked' if blocked else '')
+              + (f', {notes} note{"s" * (notes != 1)}' if notes else ''))
     date = m.get('date') or datetime.now().strftime('%Y-%m-%d %H:%M')
     base_url = m.get('base_url', '')
-    meta = [('Environment', e(m['env'])),
-            ('Base URL', f'<a href="{e(base_url)}">{e(base_url)}</a>' if base_url else '—'),
-            ('Commit', f'<code>{e(m.get("commit") or "unknown")}</code>'),
-            ('Date', e(date))]
+    device = m.get('device')
+    meta = [('Environment', e(m['env']))]
+    if device:
+        meta.append(('Device', e(device)))
+    if base_url or not device:
+        meta.append(('Base URL', f'<a href="{e(base_url)}">{e(base_url)}</a>' if base_url else '—'))
+    meta.append(('Commit', f'<code>{e(m.get("commit") or "unknown")}</code>'))
+    if m.get('build'):
+        meta.append(('Build', e(m['build'])))
+    meta.append(('Date', e(date)))
     cards = []
     for i, s in enumerate(steps, 1):
         shots = ''.join(render_shot(sh, f'{s["title"]}: {sh["label"]}'.rstrip(': ')) for sh in s['shots'])
@@ -159,6 +201,7 @@ def render(m, steps):
         body = ''.join(f'<li><code>{e(str(x))}</code></li>' for x in items) if items else '<li class="none">none</li>'
         return f'<h3>{title} ({len(items)})</h3><ul>{body}</ul>'
 
+    stats = stats_line(m.get('stats'))
     toc = ''.join(f'<a class="{s["status"].lower()}" href="#step-{i}" aria-label="Step {i}: {s["status"]}">{i}</a>' for i, s in enumerate(steps, 1))
     return f'''<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
@@ -170,13 +213,13 @@ def render(m, steps):
 <header class="top">
 <h1>{e(m["title"])}</h1>
 <dl>{"".join(f"<div><dt>{k}</dt><dd>{v}</dd></div>" for k, v in meta)}</dl>
-<div class="banner {outcome.lower()}"><strong>{outcome}</strong><span>{counts}</span><nav>{toc}</nav></div>
+<div class="banner {result.lower()}"><strong>{result}</strong><span>{counts}</span><nav>{toc}</nav>{f'<p class="stats">{e(stats)}</p>' if stats else ""}</div>
 {f'<p class="summary">{e(m["summary"])}</p>' if m.get("summary") else ""}
 </header>
 {"".join(cards)}
 <section class="issues">
-<h2>Console and network</h2>
-{issues("Console errors", m.get("console_errors", []))}
+<h2>{"App log" if device else "Console"} and network</h2>
+{issues("App log errors" if device else "Console errors", m.get("console_errors", []))}
 {issues("Failed network requests", m.get("failed_requests", []))}
 </section>
 </main></body></html>
@@ -185,9 +228,9 @@ def render(m, steps):
 
 CSS = '''
 :root{--bg:#f6f7f9;--card:#fff;--text:#16181d;--muted:#5d6472;--line:#e3e6eb;--code:#f0f2f5;
---pass:#1a7f37;--pass-bg:#e6f4ea;--fail:#c62828;--fail-bg:#fdecea;--note:#5b5f97;--note-bg:#eceefa;--mark:#e11d48}
+--pass:#1a7f37;--pass-bg:#e6f4ea;--fail:#c62828;--fail-bg:#fdecea;--note:#5b5f97;--note-bg:#eceefa;--blocked:#8a5a00;--blocked-bg:#fdf3dc;--mark:#e11d48}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a21;--text:#e7e9ee;--muted:#9aa1ad;--line:#2a2f3a;
---code:#1f232c;--pass:#4ade80;--pass-bg:#12301d;--fail:#f87171;--fail-bg:#3a1618;--note:#a5b4fc;--note-bg:#1e2140;--mark:#fb3b64}}
+--code:#1f232c;--pass:#4ade80;--pass-bg:#12301d;--fail:#f87171;--fail-bg:#3a1618;--note:#a5b4fc;--note-bg:#1e2140;--blocked:#fbbf24;--blocked-bg:#33280d;--mark:#fb3b64}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:1200px;margin:0 auto;padding:32px 20px 64px}
@@ -198,24 +241,26 @@ dl{display:flex;flex-wrap:wrap;gap:6px 28px;margin:0 0 18px}
 dl div{min-width:0}dt{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
 dd{margin:0;overflow-wrap:anywhere}
 .banner{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;padding:14px 18px;border-radius:12px;color:#fff}
-.banner.pass{background:#1a7f37}.banner.fail{background:#c62828}
+.banner.pass{background:#1a7f37}.banner.fail{background:#c62828}.banner.blocked{background:#8a5a00}
 .banner strong{font-size:22px;letter-spacing:.04em}.banner span{font-size:16px}
 .banner nav{margin-left:auto;display:flex;flex-wrap:wrap;gap:4px}
 .banner nav a{display:inline-grid;place-items:center;min-width:26px;height:26px;padding:0 6px;border-radius:6px;
 background:rgba(255,255,255,.18);text-decoration:none;font-size:13px;font-weight:600}
-.banner nav a.fail{background:#fff;color:#c62828}
+.banner .stats{flex-basis:100%;margin:0;font-size:14px;opacity:.92}
+.banner nav a.fail{background:#fff;color:#c62828}.banner nav a.blocked{background:#fff;color:#8a5a00}
 .summary{margin:18px 0 0;max-width:75ch}
 .step{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--pass);border-radius:12px;padding:18px 20px;margin-top:20px}
-.step.fail{border-left-color:var(--fail)}.step.note{border-left-color:var(--note)}
+.step.fail{border-left-color:var(--fail)}.step.note{border-left-color:var(--note)}.step.blocked{border-left-color:var(--blocked)}
 .step header{display:flex;align-items:center;gap:12px}
 .step h2{font-size:17px;margin:0;flex:1}
 .num{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--code);font-weight:700;font-size:14px;flex:none}
 .badge{font-size:12px;font-weight:700;letter-spacing:.06em;padding:3px 10px;border-radius:999px;color:var(--pass);background:var(--pass-bg)}
 .fail .badge{color:var(--fail);background:var(--fail-bg)}.note .badge{color:var(--note);background:var(--note-bg)}
+.blocked .badge{color:var(--blocked);background:var(--blocked-bg)}
 .caption{margin:10px 0 0}
 .url{margin:4px 0 0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
 .shots{display:flex;gap:16px;margin-top:14px;align-items:flex-start}
-figure{margin:0;min-width:0}
+figure{margin:0;min-width:0;max-width:calc(min(75vh,760px) * var(--r,9))}
 figcaption{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px}
 .frame{position:relative;border:1px solid var(--line);border-radius:8px;line-height:0}
 .frame img{width:100%;height:auto;display:block;border-radius:7px}
@@ -231,27 +276,30 @@ background:var(--mark);color:#fff;font:700 12px/22px system-ui,sans-serif;text-a
 '''
 
 
-def build(manifest_path, out_path):
+def build(manifest_path, out_path, extra=None):
+    """Write the report; extra (e.g. {"stats": ...}) is merged over the manifest. Returns (manifest, steps)."""
     try:
         m = json.load(open(manifest_path, encoding='utf-8'))
     except (OSError, json.JSONDecodeError) as err:
         raise ManifestError(f'cannot read manifest {manifest_path}: {err}')
+    if isinstance(m, dict):
+        m.update(extra or {})
     steps = validate(m, os.path.dirname(os.path.abspath(manifest_path)))
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     with open(out_path, 'w', encoding='utf-8') as f:
         f.write(render(m, steps))
-    return steps
+    return m, steps
 
 
 def main():
     if len(sys.argv) != 3:
         sys.exit('usage: build_report.py <manifest.json> <out.html>')
     try:
-        steps = build(sys.argv[1], sys.argv[2])
+        _, steps = build(sys.argv[1], sys.argv[2])
     except ManifestError as err:
         sys.exit(f'build_report: {err}')
     failed = sum(s['status'] == 'FAIL' for s in steps)
-    print(f'{"FAIL" if failed else "PASS"}: {len(steps)} steps, {failed} failed -> {sys.argv[2]}')
+    print(f'{outcome(steps)}: {len(steps)} steps, {failed} failed -> {sys.argv[2]}')
 
 
 if __name__ == '__main__':

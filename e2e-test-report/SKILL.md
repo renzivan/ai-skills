@@ -1,6 +1,6 @@
 ---
 name: e2e-test-report
-description: Tests a task, PR, branch or URL end to end in a real browser, for any web app, and proves it with a self-contained HTML report (PASS/FAIL per step, screenshots with numbered boxes on what was clicked, phone and desktop widths, console and network errors). Use when the user says "e2e test this", "test this PR/branch/ticket end to end", "verify this on staging", "smoke test production", "QA this", or wants proof that a change works in the browser.
+description: Tests a task, PR, branch or URL end to end in a real browser for any web app, or on an iOS simulator, Android emulator or plugged-in iPhone or Android phone for mobile apps, and proves it with a self-contained HTML report (PASS/FAIL per step, screenshots with numbered boxes on what was clicked, phone and desktop widths or the device tested, console, app log and network errors). Use when the user says "e2e test this", "test this PR/branch/ticket end to end", "verify this on staging", "smoke test production", "QA this", "test it on the simulator/emulator/my phone", or wants proof that a change works in the browser or the app.
 ---
 
 # E2E test report
@@ -8,6 +8,12 @@ description: Tests a task, PR, branch or URL end to end in a real browser, for a
 Test what was agreed, in a real browser, and prove it with a report a reviewer can open from disk.
 One run = one environment = one report.
 A failure with evidence beats a pass without it: report every failure, even ones unrelated to the change.
+
+**Mobile apps:** when the user asks for iOS, Android, a simulator, an emulator, a phone or a device, or the change is in mobile app code, also read `MOBILE.md` in this folder and follow it where it differs; every other task is a web run as below.
+
+## 0. Start
+
+Before anything else run `python3 <skill-dir>/scripts/run.py start` and keep the two lines it prints: the run id (`e2e-run-…`), which times the run and lets the finish step find its token usage, and the `workdir`, a temp folder with `shots/` where `manifest.json` and every screenshot go.
 
 ## 1. What to test
 
@@ -37,7 +43,7 @@ Use whatever browser automation the harness has (Playwright MCP, Chrome DevTools
 Some MCP servers refuse to write files outside their own workspace roots: then use the script for capture.
 
 Look before you click: snapshot or read the page, act, then verify.
-For every action record, into a working folder (`shots/` beside the manifest):
+For every action record, into the run's `workdir` (`shots/` beside the manifest):
 
 - a **viewport** screenshot (not full page), taken **before** the action when the action replaces what is visible, and after it to show the result;
 - the clicked element's `getBoundingClientRect()` and the viewport size (`innerWidth`, `innerHeight`), measured **just before** the screenshot;
@@ -53,15 +59,21 @@ Hard-won rules:
 
 ## 4. The report
 
-Write `manifest.json` beside `shots/`, then:
+Write `manifest.json` in the `workdir`, build a draft and open it, and look at it before filing it: every box on what was clicked, both widths present, counts right.
+Fix and rebuild until it is right, then file it:
 
 ```bash
-python3 <skill-dir>/scripts/build_report.py manifest.json "<out-dir>/<feature> test - <ENV>.html"
+python3 <skill-dir>/scripts/build_report.py <workdir>/manifest.json <workdir>/draft.html
+python3 <skill-dir>/scripts/run.py finish <run-id> <workdir>/manifest.json
 ```
+
+It adds the run's stats, builds the report as `~/e2e-reports/<project>/YYYY-MM-DD HHMM <feature> - <ENV> - <OUTCOME>.html`, appends the run to `~/e2e-reports/runs.jsonl`, rebuilds the index `~/e2e-reports/index.html` (every run, newest first) and deletes the `workdir`.
+A folder the user names, or one a workspace or project `CLAUDE.md` names, wins: add `--out-dir <folder>`.
+Never save reports inside the project or edit its `.gitignore` for them.
 
 ```json
 {
-  "title": "Checkout button", "env": "staging", "base_url": "https://staging.example.com",
+  "title": "Checkout button", "project": "shop-web", "env": "staging", "base_url": "https://staging.example.com",
   "commit": "3f2c1ab", "summary": "Plain words: what the change does and why it matters.",
   "steps": [
     {"title": "Pay button submits the order", "status": "PASS",
@@ -77,17 +89,17 @@ python3 <skill-dir>/scripts/build_report.py manifest.json "<out-dir>/<feature> t
 }
 ```
 
-- `status` is `PASS`, `FAIL` or `NOTE` (informational, not counted); the banner is FAIL if any step failed.
+- `project` is the repo's name; for a run against a URL only, leave it out and the site's host is used.
+- `status` is `PASS`, `FAIL`, `NOTE` (informational, not counted) or `BLOCKED` (the run could not go on); the banner is FAIL if any step failed, else BLOCKED if any step was blocked.
 - `marks` are CSS pixels of the shot's `viewport`, straight from `getBoundingClientRect()`; the builder draws them as an HTML overlay in percentages, so they stay on target at any size and at any device pixel ratio.
   `viewport` is required on a shot with marks; `label` defaults to the mark's number.
 - Shots of one step sit side by side, sized to a shared height: label them `Before` / `After` (before always renders left) or `Phone 390` / `Desktop 1280`.
 - The builder embeds every image, needs no network, and fails with a clear message on a missing image, a bad status, a box outside the shot, or a screenshot whose shape does not match its viewport.
-- Save where the user says; else `test-reports/` in the project (add it to `.gitignore` and tell the user) or the current folder.
-- Open the report and look at it before you announce it: every box on what was clicked, both widths present, counts right.
+- `stats` is filled in by `finish`: start and end time and duration on any tool; tokens, model and tool calls, and an estimated API cost (`est.`) when the agent tool keeps a transcript `run.py` can read (Claude Code today), else the report says "tokens: not available on this tool".
 
 ## 5. Finish
 
 - Nothing goes outward without asking: no ticket comments, chat messages, PR comments or pushes.
   Offer them once the report is open.
 - Clean up: close the browser; for local runs stop the dev server and remove the worktree (`git worktree remove`), or say it is still running and where.
-- End with one line: `PASS` or `FAIL`, the environment, the report path.
+- End with one line: `PASS`, `FAIL` or `BLOCKED`, the environment, the report path, and the stats line `finish` printed.

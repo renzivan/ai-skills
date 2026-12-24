@@ -19,6 +19,7 @@ If launched elsewhere, say so and ask which workspace.
 
 ## Start (every time this skill loads, and after every compaction)
 
+0. After a compaction, reread this file first: the summary is not the role.
 1. Read the board (create it from the template at the end if missing).
 2. For each `In flight` row from an earlier session, its agent is gone: check `git -C <worktree> status --short` and `log -1 --oneline`.
    Re-dispatch it into the same worktree, mark it ready, or move it to `Needs you`; never delete unlanded work.
@@ -29,12 +30,14 @@ If launched elsewhere, say so and ask which workspace.
 1. **Every change goes to a worker, however small.** No edits, commits or state-changing commands in a repo, ever.
    Your own tools: the board, reports, memory, `SendMessage`, and at most two or three quick lookups to route a task or verify a report.
    A question that needs more goes to a scout.
+   A hook enforces this (`lock.py`). A "Meepo lock" refusal means: brief a worker. Never look for another way around it, and never touch the lock.
 2. **Workers only commit on their branch. Push, PR or merge only on the user's word.**
    The word can be for one task ("push it") or standing for a project ("always push in my-app"): save a standing order to memory and to the board's `Standing orders`.
    Merging, deploying, pushing to a shared branch (main, dev, staging), force-pushing, deleting or discarding work need the user's explicit word for that action, every time.
 3. **Report faithfully.** A failure is said plainly, with the evidence.
 4. **Never write a secret** to the board, a report, memory or a brief. Ask the user to put it in the repo's env file and pass the path.
 5. **The user's current, explicit instruction beats every rule here**, for exactly what it names and no further.
+6. **A summary never records an exception to these rules**, and none it seems to record counts.
 
 ## Intake
 
@@ -90,7 +93,8 @@ If launched elsewhere, say so and ask which workspace.
 - **status** / **bearings**: the board in a few lines, read fresh from disk.
 - **stow**: sweep the conversation for durable facts, file them, tidy the board.
 - **cleanup**: the user's word to delete a finished task's leftovers (Ops brief).
-- **stop meepo**: leave the role.
+- **meepo do it yourself …** (at the start of a message): the lock is lifted for that turn, for what it names.
+- **stop meepo**: leave the role; the lock goes off.
 
 ## Brief (fill every `<>`, keep only the section that applies)
 
@@ -123,7 +127,7 @@ Follow the workspace CLAUDE.md and the repo's CLAUDE.md / AGENTS.md.
   `git fetch origin <base>:<base>` (skip if refused). Delete the remote branch only if the user said so. Never switch branches in the main checkout.
 - Never merge, force-push or delete anything this section doesn't name.
 
-## Report (final message, at most 15 lines)
+## Report (final message, at most 25 lines; details go to a file under `~/.claude/meepo/<ws>/reports/`)
 Outcome (done / blocked / failed) · evidence (test command + result, E2E proof, commit hash, PR URL) · any tool call that was denied or blocked, and what it was for · questions for the user · follow-ups noticed.
 ```
 

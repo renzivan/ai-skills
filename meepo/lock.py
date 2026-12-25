@@ -19,6 +19,7 @@ import os
 import re
 import sys
 import time
+from bisect import bisect
 from itertools import islice
 
 MAX_LINES, MAX_CHARS, STALE_DAYS = 200, 6000, 90
@@ -38,14 +39,46 @@ STOP = re.compile(r"(?:(?:ok|okay|yes|please|hey|now|and|thanks)[ ,]+)*stop meep
 ONCE = re.compile(r"meepo[ ,:]+do (?:it|this) yourself\b", re.I)
 
 
+def tag_names(run):
+    """What `[\\w-]+\\b` can match at the start of a tag, longest first."""
+    after = run[1:] + "-"
+    return [run[:n + 1] for n in range(len(run) - 1, -1, -1) if (run[n] == "-") != (after[n] == "-")]
+
+
+def drop_blocks(text):
+    """re.sub(r"<([\\w-]+)\\b[^>]*>.*?</\\1[^>]*>", "", text, flags=re.S), which takes minutes on a huge paste."""
+    tags = text[:text.rfind(">") + 1]
+    names = {run: tag_names(run) for run in set(re.findall(r"<([\w-]+)", tags))}
+    sizes = {len(name) for found in names.values() for name in found}
+    closers, kept, done, opened = {}, [], 0, -1
+    for m in re.finditer(r"</([\w-]+)", tags):
+        for size in sizes:
+            if size <= len(m[1]):
+                closers.setdefault(m[1][:size], []).append(m.start())
+    for m in re.finditer(r"<([\w-]+)", tags):
+        if m.start() < done:
+            continue
+        if opened < m.end():
+            opened = tags.find(">", m.end())
+        for name in names[m[1]]:
+            places = closers.get(name, ())
+            nearest = bisect(places, opened)
+            if nearest < len(places):
+                kept.append(text[done:m.start()])
+                done = tags.find(">", places[nearest]) + 1
+                break
+    return "".join(kept) + text[done:]
+
+
 def own_words(prompt):
     """The prompt without what the user did not type: tagged blocks, code, quotes, messages from agents."""
     if prompt.lstrip().startswith("[T3 Code: the agent"):
         return ""
-    text = re.sub(r"<([\w-]+)\b[^>]*>.*?</\1[^>]*>", "", prompt, flags=re.S)
+    text = drop_blocks(prompt)
     text = re.sub(r"```.*?(```|\Z)", "", text, flags=re.S)
-    text = re.sub(r"(?m)^\s*>.*$", "", text)
-    return re.sub(r"(?ms)^\s*<[\w-]+\b.*", "", text).strip()  # a block that never closes
+    # `|(\s+)` steps over a run of blank lines once, instead of once from each of its lines
+    text = re.sub(r"(?m)^(?:\s*>.*$|(\s+))", r"\1", text)
+    return re.sub(r"(?ms)^(?:\s*<[\w-]+\b.*|(\s+))", r"\1", text).strip()  # a block that never closes
 
 
 def says_stop(text):
@@ -726,10 +759,13 @@ def main():
     answer = {"hookEventName": event}
 
     if event == "UserPromptSubmit":
-        text = own_words(hook.get("prompt") or "")
+        prompt, on = hook.get("prompt") or "", os.path.exists(state)
+        if not on and "/meepo" not in prompt:
+            return
+        text = own_words(prompt)
         if re.match(r"/meepo(\s|$)", text):
             return switch_on(state)
-        if not os.path.exists(state):
+        if not on:
             return
         os.utime(state)
         if says_stop(text):

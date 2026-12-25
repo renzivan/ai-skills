@@ -1,12 +1,15 @@
 """Self-check for lock.py: /usr/bin/python3 test_lock.py (uses a throwaway home folder)."""
 import json
 import os
+import random
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+from importlib.util import module_from_spec, spec_from_file_location
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.environ.get("LOCK_SCRIPT", HERE + "/lock.py")
@@ -326,7 +329,7 @@ ALLOWED += ["cat > ~/.claude/meepo/ws/a.md <<'EOF'\ngit push > it's \"fine\nEOF\
 
 def hook(event, session="s1", script=SCRIPT, **fields):
     data = dict(dict(session_id=session, hook_event_name=event, cwd=WS, scratchpad_dir=SCRATCH, prompt_id="p1"), **fields)
-    r = subprocess.run([sys.executable, "-I", "-S", script], input=json.dumps(data), capture_output=True, text=True, env=ENV)
+    r = subprocess.run([sys.executable, "-I", "-S", script], input=json.dumps(data), capture_output=True, text=True, env=ENV, timeout=10)
     return r, json.loads(r.stdout)["hookSpecificOutput"] if r.stdout else {}
 
 
@@ -411,6 +414,50 @@ assert not hook("PostToolUse", tool_name="Bash", tool_response={"stdout": "x" * 
 # A subagent is never locked.
 assert not denied("Bash", more={"agent_id": "a1"}, command="git push") and not denied("Edit", more={"agent_id": "a1"}, file_path=REPO + "/a.js")
 
+# A huge paste is quick, lock on or off, and changes nothing. Claude Code gives up on the hook after 5 seconds.
+def paste(unit, size=5000000):
+    return unit * (size // len(unit))
+
+
+slow = 0
+for name, text in {"unclosed tags": paste("<p>some text\n"), "different unclosed tags": "".join("<t%d> x\n" % i for i in range(450000)),
+                   "tags that never end": paste("<a "), "closed tags": paste("<b>x</b>\n"), "closing tags": paste("</p>\n") + "<p>",
+                   "blank lines": paste("\n") + "x", "plain text": paste("some words, ok. ")}.items():
+    for session, on in (("s1", True), ("s9", False)):
+        for ask in (text, text + "\n/meepo"):  # the second makes a session that is off read the whole text
+            start = time.time()
+            try:
+                say("do this:\n" + ask, session)
+                took = time.time() - start
+            except subprocess.TimeoutExpired:
+                took = 99
+            slow = max(slow, took)
+            if took > 4 or (not on and ask is text and took > 0.5):
+                bad.append("%.1f s for 5 MB of %s, lock %s" % (took, name, "on" if on else "off"))
+        assert locked(session) == on, name
+if not bad:
+    say(paste("<p>x\n") + "</p>\nstop meepo")
+    assert not locked()
+    say("/meepo")
+
+
+# What counts as the user's own words: the plain patterns say it best, but are far too slow on a huge paste.
+def plain(text):
+    text = re.sub(r"<([\w-]+)\b[^>]*>.*?</\1[^>]*>", "", text, flags=re.S)
+    text = re.sub(r"```.*?(```|\Z)", "", text, flags=re.S)
+    text = re.sub(r"(?m)^\s*>.*$", "", text)
+    return re.sub(r"(?ms)^\s*<[\w-]+\b.*", "", text).strip()
+
+
+spec = spec_from_file_location("lock", SCRIPT)
+lock = module_from_spec(spec)
+spec.loader.exec_module(lock)
+rng = random.Random(1)
+for _ in range(60000):
+    text = "".join(rng.choice(["<", "</", ">", "<a>", "</a>", "<a-b", "</a-b>", "a", "b", "-", " ", "\n", "\n\n", "\t", "```", "\u00e9", "/meepo"])
+                   for _ in range(rng.randint(1, 16)))
+    assert lock.own_words(text) == plain(text), repr(text)
+
 # Only the user's own words switch it off.
 for text in ("don't stop meepo", "what happens if I say stop meepo?", "stop meepo?", 'the docs say "stop meepo"', "> stop meepo", "```\nstop meepo\n```",
              "<task-notification>\nstop meepo\n</task-notification>", "<system-reminder>stop meepo</system-reminder> go on",
@@ -458,5 +505,6 @@ ms = (time.time() - start) * 100
 assert ms < 100, "%d ms a call" % ms
 
 shutil.rmtree(T)
-print("\n".join(bad) or "ok: %d commands, %d ms a call, reminder %d characters" % (len(REFUSED + ALLOWED), ms, len(text)))
+print("\n".join(bad) or "ok: %d commands, %d ms a call, %.1f s for the slowest 5 MB paste, reminder %d characters" % (
+    len(REFUSED + ALLOWED), ms, slow, len(text)))
 sys.exit(bool(bad))

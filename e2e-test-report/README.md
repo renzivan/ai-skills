@@ -38,10 +38,12 @@ The report banner carries one line such as `⏱ 6m 12s (14:30–14:36) · 184k t
 
 ## Mobile apps
 
-Asks "Simulator or plugged-in device?" first, builds a debug build in the worktree with the project's own build command, and writes the same report, labelled with the device.
+Say "on my phone" and it builds the app, installs it on the plugged-in phone, tests it by itself and writes the same report, with pictures before and after every step.
+Say "simulator" or "emulator" to use that instead; say neither and it asks once.
+On your own phone it installs a separate test app beside yours, so your app, data and sign-in are left alone; anything that would wipe your data is asked first.
 iOS is driven by a throwaway XCUITest in the project's own UI test target (simulator and plugged-in iPhone alike), Android by `adb` and `uiautomator`.
-A plugged-in phone is the only device tested; the test build goes on it only after you say yes, and the app is used as it is.
-No device, a missing tool, or nobody to answer ends the run BLOCKED.
+A failed step does not stop the rest; no device, a missing tool, or nobody to answer ends the run BLOCKED.
+Not covered: TestFlight and Google Play builds (it tests a debug build it makes), and React Native, Expo and Flutter apps are not verified yet.
 Details in `MOBILE.md`.
 
 ## Requirements
@@ -57,4 +59,6 @@ Details in `MOBILE.md`.
 - `MOBILE.md`: what differs for iOS and Android runs, read only for mobile tasks.
 - `scripts/build_report.py`: builds the HTML report from `manifest.json` and its screenshots.
 - `scripts/run.py`: starts a run (marker and working folder) and finishes it (stats, report filed, `runs.jsonl`, `index.html`).
-- `scripts/test_build_report.py`: a self-check for both scripts (`python3 scripts/test_build_report.py`).
+- `scripts/E2ECase.swift`: the iOS driver, copied into the UI test target of the worktree; `scripts/ios_steps.py` turns what it leaves into report steps.
+- `scripts/android_steps.py`: the Android driver.
+- `scripts/test_build_report.py`: a self-check for the Python scripts (`python3 scripts/test_build_report.py`).

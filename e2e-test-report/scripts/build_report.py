@@ -107,7 +107,7 @@ def validate(m, base):
         shots = [load_shot(sh, f'{where}, shot {j}', base) for j, sh in enumerate(s.get('shots') or [], 1)]
         steps.append({**s, 'status': status, 'shots': _order(shots)})
     for k in ('console_errors', 'failed_requests'):
-        if not isinstance(m.get(k, []), list):
+        if m.get(k) is not None and not isinstance(m[k], list):
             raise ManifestError(f'"{k}" must be a list of strings')
     return steps
 
@@ -198,6 +198,8 @@ def render(m, steps):
             + '</section>')
 
     def issues(title, items):
+        if items is None:  # left out of the manifest: nobody looked, which is not the same as none
+            return f'<h3>{title} (not collected)</h3><ul><li class="none">not collected in this run</li></ul>'
         body = ''.join(f'<li><code>{e(str(x))}</code></li>' for x in items) if items else '<li class="none">none</li>'
         return f'<h3>{title} ({len(items)})</h3><ul>{body}</ul>'
 
@@ -219,8 +221,8 @@ def render(m, steps):
 {"".join(cards)}
 <section class="issues">
 <h2>{"App log" if device else "Console"} and network</h2>
-{issues("App log errors" if device else "Console errors", m.get("console_errors", []))}
-{issues("Failed network requests", m.get("failed_requests", []))}
+{issues("App log errors" if device else "Console errors", m.get("console_errors"))}
+{issues("Failed network requests", m.get("failed_requests"))}
 </section>
 </main></body></html>
 '''

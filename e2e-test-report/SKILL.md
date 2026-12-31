@@ -93,6 +93,7 @@ Never save reports inside the project or edit its `.gitignore` for them.
 - `status` is `PASS`, `FAIL`, `NOTE` (informational, not counted) or `BLOCKED` (the run could not go on); the banner is FAIL if any step failed, else BLOCKED if any step was blocked.
 - `marks` are CSS pixels of the shot's `viewport`, straight from `getBoundingClientRect()`; the builder draws them as an HTML overlay in percentages, so they stay on target at any size and at any device pixel ratio.
   `viewport` is required on a shot with marks; `label` defaults to the mark's number.
+- `console_errors` and `failed_requests`: an empty list says you collected them and found none; leave one out if you did not collect it, and the report says "not collected".
 - Shots of one step sit side by side, sized to a shared height: label them `Before` / `After` (before always renders left) or `Phone 390` / `Desktop 1280`.
 - The builder embeds every image, needs no network, and fails with a clear message on a missing image, a bad status, a box outside the shot, or a screenshot whose shape does not match its viewport.
 - `stats` is filled in by `finish`: start and end time and duration on any tool; tokens, model and tool calls, and an estimated API cost (`est.`) when the agent tool keeps a transcript `run.py` can read (Claude Code today), else the report says "tokens: not available on this tool".

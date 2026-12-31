@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-check for build_report.py and run.py: python3 scripts/test_build_report.py"""
+"""Self-check for the scripts in this folder: python3 scripts/test_build_report.py"""
 import json
 import os
 import shutil
@@ -14,6 +14,8 @@ sys.dont_write_bytecode = True  # keep __pycache__ out of the skill folder
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_report import ManifestError, build  # noqa: E402
 import run as e2e_run  # noqa: E402
+from android_steps import parse, pick, shell_text  # noqa: E402
+from ios_steps import collect  # noqa: E402
 
 
 def png(path, w, h):
@@ -88,6 +90,10 @@ def main():
     assert '<dt>Device</dt><dd>iPhone 17 Pro · iOS 26.4 · Simulator</dd>' in page and '<dt>Build</dt>' in page
     assert 'Base URL' not in page and 'App log errors (1)' in page, 'mobile meta and log heading'
     assert '--r:0.4600' in page and 'top:50.000%' in page, 'portrait shot capped, marks in points'
+    assert 'Failed network requests (1)' in page
+    unchecked = run(tmp, {k: v for k, v in mobile.items() if k != 'failed_requests'})
+    assert 'Failed network requests (not collected)' in unchecked and 'class="none">none' not in unchecked, \
+        'a list nobody collected never reads as clean'
     failed_and_blocked = {**mobile, 'steps': mobile['steps'] + [{'title': 'y', 'status': 'FAIL'}]}
     assert '<strong>FAIL</strong>' in run(tmp, failed_and_blocked), 'a failure outranks blocked'
 
@@ -108,8 +114,9 @@ def main():
     check_stats(tmp, base)
     check_token_reader(Path(tmp) / 'projects')
     check_finish_and_index(Path(tmp))
+    check_mobile_steps(Path(tmp))
     shutil.rmtree(tmp)
-    print('ok: build_report and run self-check passed')
+    print('ok: self-check passed')
 
 
 def check_stats(tmp, base):
@@ -199,6 +206,39 @@ def check_finish_and_index(tmp):
     assert 'href="file:///elsewhere/Old%20run.html"' in index, 'absolute link outside it'
     assert '<td>10k</td><td>9k</td><td>~$0.01</td><td>4</td>' in index and '<td>—</td><td>—</td><td>—</td><td>—</td>' in index
     assert '2 runs, newest first' in index
+
+
+def check_mobile_steps(tmp):
+    node = lambda b, text='', click='false': f'<node text="{text}" content-desc="" class="V" clickable="{click}" focused="false" bounds="{b}"/>'
+    nodes = parse('<hierarchy>' + node('[0,0][100,200]', click='true') + node('[10,10][90,50]', click='true')
+                  + node('[20,20][60,40]', 'Save &amp; close') + node('[0,0][0,0]', 'Hidden') + '</hierarchy>')
+    assert pick(nodes, 'Save & close')['box'] == (10, 10, 90, 50), 'the smallest clickable box around the words'
+    assert pick(nodes, 'Save') is None and pick(nodes, 'Save', contains=True) and pick(nodes, 'Hidden') is None
+    assert shell_text("it's $5 & up") == "it\\'s%s\\$5%s\\&%sup"
+    try:
+        shell_text('Añejo')
+        raise AssertionError('non-ASCII text must be refused')
+    except ValueError:
+        pass
+
+    att, work = tmp / 'att', tmp / 'ios-work'
+    att.mkdir()
+    png(str(att / 'A.png'), 67, 146)
+    step = lambda at, title: json.dumps({'at': at, 'title': title, 'status': 'PASS', 'proof': '', 'shots': [
+        {'src': 'shots/e2e-testX-01-shot1.png', 'label': 'After', 'viewport': {'w': 402, 'h': 874}}]})
+    (att / 'B.txt').write_text(step(2, 'Second'))
+    (att / 'C.txt').write_text(step(1, 'First'))
+    name = lambda n, f, ext: {'exportedFileName': f, 'suggestedHumanReadableName': f'{n}_0_6F1B2C3D-0000-4000-8000-000000000000.{ext}'}
+    (att / 'manifest.json').write_text(json.dumps([{'attachments': [
+        name('e2e-testX-02-result', 'B.txt', 'txt'), name('e2e-testX-01-result', 'C.txt', 'txt'),
+        name('e2e-testX-01-shot1', 'A.png', 'png'), name('Screenshot', 'A.png', 'png'),
+        name('e2e-testX-00-start', 'C.txt', 'txt'), name('e2e-testX-02-end', 'C.txt', 'txt'),
+        name('e2e-testY-00-start', 'C.txt', 'txt')]}]))
+    steps = collect(att, work)
+    assert steps.pop()['title'] == 'testY ran to its end', 'a test that never ended is BLOCKED'
+    assert [s['title'] for s in steps] == ['First', 'Second'] and 'at' not in steps[0], 'in the order they ran'
+    (work / 'manifest.json').write_text(json.dumps({'title': 't', 'env': 'local', 'steps': steps}))
+    build(str(work / 'manifest.json'), str(work / 'out.html'))
 
 
 if __name__ == '__main__':

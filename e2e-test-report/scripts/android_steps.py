@@ -43,22 +43,27 @@ def parse(xml):
     for n in ET.fromstring(xml).iter('node'):
         box = tuple(map(int, re.findall(r'-?\d+', n.get('bounds', ''))))
         if len(box) == 4 and box[2] > box[0] and box[3] > box[1]:
-            out.append({'words': [w for w in (n.get('text'), n.get('content-desc')) if w], 'box': box,
+            text = None if n.get('password') == 'true' else n.get('text')  # a failed step prints what was on screen
+            out.append({'words': [w for w in (text, n.get('content-desc')) if w], 'box': box,
                         'clickable': n.get('clickable') == 'true', 'focused': n.get('focused') == 'true',
                         'editable': 'EditText' in n.get('class', '')})
     return out
 
 
 def pick(nodes, words, contains=False):
-    """The node with these words, as the smallest clickable box around it (Compose keeps the words on a child)."""
-    node = next((n for n in nodes if any(words in w if contains else words == w for w in n['words'])), None)
-    if not node:
-        return None
-    x1, y1, x2, y2 = node['box']
-    around = [n for n in nodes if n['clickable']
-              and n['box'][0] <= x1 and n['box'][1] <= y1 and n['box'][2] >= x2 and n['box'][3] >= y2]
-    area = lambda n: (n['box'][2] - n['box'][0]) * (n['box'][3] - n['box'][1])
-    return min(around, key=area) if around else node
+    """The node with these words, or the button around it: the smallest clickable box, when it holds nothing else
+    (Compose keeps the words on a child; a web list is clickable as a whole, and its middle is another option).
+    Found more than once (a heading and a button), the button goes first."""
+    found = [n for n in nodes if any(words in w if contains else words == w for w in n['words'])]
+    inside = lambda n, o: (n['box'][0] >= o['box'][0] and n['box'][1] >= o['box'][1]
+                           and n['box'][2] <= o['box'][2] and n['box'][3] <= o['box'][3])
+    size = lambda n: (n['box'][2] - n['box'][0], n['box'][3] - n['box'][1])
+    found = [n for n in found if min(size(n)) > 12] or found  # a web select keeps its words on a 1 px input too
+    for n in found:
+        box = min((o for o in nodes if o['clickable'] and inside(n, o)), key=lambda o: size(o)[0] * size(o)[1], default=None)
+        if box and all(o in found for o in nodes if o['words'] and min(size(o)) > 12 and inside(o, box)):
+            return box
+    return found[0] if found else None
 
 
 def shell_text(text):
@@ -181,6 +186,8 @@ class Phone:
             time.sleep(0.25)
         else:
             raise AssertionError(f'no text field has the cursor to type {text!r}')
+        if into:  # a tap puts the cursor where it landed, which can be inside what is already there
+            self.sh('input', 'keyevent', 'KEYCODE_MOVE_END')
         for i in range(0, len(text), 40):  # a busy phone drops letters from one long burst
             self.sh('input', 'text', shell_text(text[i:i + 40]))
 

@@ -41,7 +41,8 @@ The report banner carries one line such as `⏱ 6m 12s (14:30–14:36) · 184k t
 Say "on my phone" and it builds the app, installs it on the plugged-in phone, tests it by itself and writes the same report, with pictures before and after every step.
 Say "simulator" or "emulator" to use that instead; say neither and it asks once.
 On your own phone it installs a separate test app beside yours, so your app, data and sign-in are left alone; anything that would wipe your data is asked first.
-iOS is driven by a throwaway XCUITest in the project's own UI test target (simulator and plugged-in iPhone alike), Android by `adb` and `uiautomator`.
+iOS is driven by the skill's own small test project, which needs nothing in the app's project, Android by `adb` and `uiautomator`.
+Both work on native apps and on web-based ones (Capacitor, Quasar).
 A failed step does not stop the rest; no device, a missing tool, or nobody to answer ends the run BLOCKED.
 Not covered: TestFlight and Google Play builds (it tests a debug build it makes), and React Native, Expo and Flutter apps are not verified yet.
 Details in `MOBILE.md`.
@@ -51,7 +52,7 @@ Details in `MOBILE.md`.
 - Claude Code with a browser tool (Playwright MCP, Chrome DevTools MCP or Claude in Chrome), or Node.js to run Playwright directly.
 - Python 3 for the report builder (standard library only).
 - git, for testing branches and PRs locally.
-- Mobile: Xcode for iOS (the project needs a UI test target); the Android SDK's `adb` for Android.
+- Mobile: Xcode for iOS; the Android SDK's `adb` for Android.
 
 ## Files
 
@@ -59,6 +60,6 @@ Details in `MOBILE.md`.
 - `MOBILE.md`: what differs for iOS and Android runs, read only for mobile tasks.
 - `scripts/build_report.py`: builds the HTML report from `manifest.json` and its screenshots.
 - `scripts/run.py`: starts a run (marker and working folder) and finishes it (stats, report filed, `runs.jsonl`, `index.html`).
-- `scripts/E2ECase.swift`: the iOS driver, copied into the UI test target of the worktree; `scripts/ios_steps.py` turns what it leaves into report steps.
+- `scripts/ios-runner/`: the iOS driver, a small test project that is copied to a temp folder for each run; `scripts/ios_steps.py` turns what it leaves into report steps.
 - `scripts/android_steps.py`: the Android driver.
 - `scripts/test_build_report.py`: a self-check for the Python scripts (`python3 scripts/test_build_report.py`).

@@ -73,40 +73,43 @@ Android's come from `getprop ro.product.model` and `ro.build.version.release`; a
   Plain `http` must be allowed by the app's debug build; if it is not, say so instead of changing the project.
 - **Sign-in**: use the project's own way to start signed in (a launch argument, a test token, sample data) or a test account from its docs; an emailed code comes from the local server's log.
   Google or Apple sign-in, or an account nobody gave you: ask the user to sign in on the device while you wait; with no human, that step is BLOCKED.
-- iOS: give every `xcodebuild` call `-derivedDataPath <tmp>/dd` and `-resultBundlePath <tmp>/run.xcresult`, in a temp folder outside the repo; big iOS build folders fill disks, so delete them at cleanup.
+- iOS: `xcodebuild build -project <p> -scheme <s> -configuration Debug -destination 'id=<udid>' -derivedDataPath <tmp>/dd` (`-workspace` where there is one); the app is then in `<tmp>/dd/Build/Products/Debug-iphonesimulator/` or `Debug-iphoneos/`.
+  Keep `<tmp>` outside the repo and delete it at cleanup: big iOS build folders fill disks.
   XcodeGen projects need `xcodegen generate` first.
 - Android: `./gradlew assembleDebug` with the project's flags; if Java is missing, point `JAVA_HOME` at Android Studio's bundled JDK (`/Applications/Android Studio.app/Contents/jbr/Contents/Home`).
   Its output stays in the worktree and goes with it.
   Install with `adb -s <serial> install -r <apk>`.
-- React Native, Expo and Flutter apps: build the native project they generate with their own command, with the JavaScript bundled in (no Metro server), then drive it as below.
-  This is not verified yet by this skill: say so in the report.
+- Never ask which framework it is: the project's files say so, and the drivers below work on any installed app.
+  - **Capacitor** (`capacitor.config.*`; with `quasar.config.*` it is Quasar, inside `src-capacitor/`): build the web part and copy it in first (Quasar: `npx quasar build -m capacitor -T <ios|android> --skip-pkg -d`; otherwise the project's web build, then `npx cap sync <ios|android>`), then build the native project: `ios/App` with scheme `App`, `android` with `./gradlew assembleDebug`.
+    The separate test app for a real phone: change the bundle id of the `App` target, or the `applicationIdSuffix`, in the worktree's native project.
+  - React Native, Expo and Flutter: build the native project they generate with their own command, with the JavaScript bundled in (no Metro server).
+    This is not verified yet by this skill: say so in the report.
 - Builds are heavy: look for a running `xcodebuild` or Gradle build first and wait for it, and never build two at once.
 - Check that the build succeeded before running anything: a failed one can leave a broken app behind.
-- "Build input files cannot be found" for generated sources on a fresh `-derivedDataPath`: run a plain `xcodebuild build` with the same arguments once, then `build-for-testing`.
 - Record the commit and the build (variant, flags, app id) for the manifest's `commit` and `build`.
 
 ## 5. Driving iOS
 
-An XCUITest in the project's own UI test target drives the app, on a simulator and a plugged-in iPhone alike.
-No UI test target: say so; adding one is a project change, so ask the user, and with no human end BLOCKED.
+The skill brings its own small test project, `<skill-dir>/scripts/ios-runner`, which drives any installed app by its bundle id, so the app's project needs no UI test target and is never changed.
 
-1. Copy `<skill-dir>/scripts/E2ECase.swift` into the UI test target **in the worktree only**, and write one throwaway test beside it that subclasses `E2ECase`, with one `step` per check on your list (the example is at the top of that file).
-   An XcodeGen or folder-synced target picks both up (run `xcodegen generate` again); otherwise add them to the end of an existing UI test file.
+1. Build the app (section 4) and install it: `xcrun simctl install <udid> <App.app>`, or `xcrun devicectl device install app --device <udid> <App.app>`.
+   Copy `ios-runner` to `<tmp>/ios-runner` and write one throwaway test in its `Tests` folder (every Swift file there is built) that subclasses `E2ECase`, sets `app` to the app's bundle id, and has one `step` per check on your list; the example is at the top of `Tests/E2ECase.swift`.
 2. `step` takes the picture before each `tap`, the picture after, and the result, and goes on to the next step when one fails; `see` and `gone` are the proof, `answer("Allow")` presses a button of a system question.
-   A test that crashed or lost its device before its last step adds a BLOCKED step: run it again, it is not a pass.
+   A test that was aborted, crashed or lost its device before its last step adds a BLOCKED step: run it again, it is not a pass.
   It never presses or takes a picture while a message banner is up or another app is in front.
-3. Take launch arguments and element names from the project's existing UI tests; for an unknown screen, read the element tree a failed step leaves (`e2e-…-tree.txt`).
-4. Build once, then run as often as needed; a result bundle path must not exist yet:
+3. Take launch arguments and element names from the project's existing UI tests, if it has any; for an unknown screen, read the element tree a failed step leaves (`e2e-…-tree.txt`).
+4. Build the test once, then run it as often as needed; a result bundle path must not exist yet:
 
 ```bash
-xcodebuild build-for-testing -project <p> -scheme <s> -destination 'id=<udid>' -derivedDataPath <tmp>/dd
-xcodebuild test-without-building -project <p> -scheme <s> -destination 'id=<udid>' -derivedDataPath <tmp>/dd \
-  -only-testing:<UITestTarget>/<Class> -resultBundlePath <tmp>/run.xcresult
+cd <tmp>/ios-runner
+xcodebuild build-for-testing -project E2ERunner.xcodeproj -scheme E2ERunner -destination 'id=<udid>' -derivedDataPath <tmp>/runner-dd
+xcodebuild test-without-building -project E2ERunner.xcodeproj -scheme E2ERunner -destination 'id=<udid>' -derivedDataPath <tmp>/runner-dd \
+  -only-testing:E2ERunner/<Class> -collect-test-diagnostics never -resultBundlePath <tmp>/run.xcresult
 xcrun xcresulttool export attachments --path <tmp>/run.xcresult --output-path <tmp>/att
 python3 <skill-dir>/scripts/ios_steps.py <tmp>/att <workdir>     # steps.json and shots/
 ```
 
-On a real iPhone add `-allowProvisioningUpdates` and the signing team to both `xcodebuild` calls, and ask the user to keep it unlocked: the first run may ask for the passcode to allow UI automation.
+On a real iPhone add `-allowProvisioningUpdates DEVELOPMENT_TEAM=<team> PRODUCT_BUNDLE_IDENTIFIER=<test app id>.runner` to both `xcodebuild` calls, and ask the user to keep it unlocked: the first run may ask for the passcode to allow UI automation.
 This driver is verified on simulators, not yet on a real iPhone: say so in the report until a run has proved it.
 
 ## 6. Driving Android
@@ -119,11 +122,22 @@ It writes `steps.json`, `shots/` and `app-log-errors.json` into the `workdir`.
 - Answer a permission question by its words (`p.tap('Allow')`), or grant it before with `p.sh('pm', 'grant', <package>, <permission>)` when the question is not what is tested.
 - A deep link: `p.sh('am', 'start', '-a', 'android.intent.action.VIEW', '-d', '<url>')`.
 - `p.nodes()` lists everything on screen with its words and box.
+- `p.see` looks only at what is on screen: `p.scroll()` first for something further down.
 
 **The project's own device tests** (UI tests, Maestro flows, `adb` scripts): run the ones that cover a check as well, and put their result in a step's `proof`.
 They do not replace the steps, which are what give the report its pictures.
 
-## 7. Also look at
+## 7. Web pages inside an app (Capacitor, Cordova, web views)
+
+Both drivers read and press a web page like any other screen. What differs:
+
+- Names are as shown: a button styled in capitals is `YES, CANCEL`, whatever the source says.
+- iOS: list options, menu rows and cards are rarely `buttons` or `staticTexts`; `words("Large 100 GB")` finds anything by its words.
+- An icon button without an `aria-label` has no name: use the text beside it, and report the missing label as a finding.
+- The page's own errors (`console.error`) are in Android's `app-log-errors.json`, but not in any iOS log: on iOS leave `console_errors` out.
+- The same pages also run in a browser: for a change that is only in the web part, the normal run in `SKILL.md` is faster and shows failed requests too; test the app for what only the app has (push, camera, files, the keyboard, safe areas, the back button).
+
+## 8. Also look at
 
 For a change the user can see, add one step each for what applies, and put the device back afterwards:
 
@@ -137,7 +151,7 @@ For a change the user can see, add one step each for what applies, and put the d
 
 On the user's own phone, change none of its settings: check only closed and reopened, and say the rest was not checked.
 
-## 8. Errors
+## 9. Errors
 
 - `console_errors` is the app's own error log for the whole run (the report titles it "App log errors").
   - iOS simulator, in the background: `xcrun simctl spawn <udid> log stream --style compact --predicate 'process == "<AppName>" AND (messageType == error OR messageType == fault) AND NOT subsystem IN {"com.apple.dt.xctest", "com.apple.Accessibility"}'`; the two subsystems left out are XCUITest's own noise.
@@ -147,7 +161,7 @@ On the user's own phone, change none of its settings: check only closed and reop
 - **Leave out a list you did not collect**: the report then says "not collected".
   An empty list says you looked and found none.
 
-## 9. The report
+## 10. The report
 
 Same report step (`build_report.py` draft, then `run.py finish`), same manifest, with these differences:
 
@@ -157,7 +171,7 @@ Same report step (`build_report.py` draft, then `run.py finish`), same manifest,
 - Look at the report before announcing it: each box on what was tapped, nothing private from the user's phone in a picture.
 - A step that failed because the test was wrong (a name, a timing) is fixed and run again, never reported as the app's fault nor changed to PASS by hand.
 
-## 10. Cleanup
+## 11. Cleanup
 
 Shut down the simulators and emulators you started, delete the temp build and result folders, and remove the worktree (it takes the throwaway test with it).
 On the user's phone, leave the test app installed so they can try it, and say its name; the test runner app (`…xctrunner`) is removed.

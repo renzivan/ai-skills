@@ -1,11 +1,12 @@
 import XCTest
 
-/// Base class for a throwaway end-to-end test: copy this file into the UI test target of the worktree and
-/// subclass it. Every `step` leaves its pictures, the box on what was tapped and its result as attachments,
+/// Base class for a throwaway end-to-end test of any installed app, native or web-based: put the test beside this
+/// file in a copy of `ios-runner`. Every `step` leaves its pictures, the box on what was tapped and its result as attachments,
 /// which `ios_steps.py` turns into the report's steps. A failed step is recorded and the next one still runs.
 ///
 ///     final class SaveNoteE2E: E2ECase {
 ///         func testSaveNote() {
+///             app = XCUIApplication(bundleIdentifier: "com.example.app")
 ///             app.launch()
 ///             step("A new note is saved") {
 ///                 try tap(app.buttons["New note"])
@@ -19,10 +20,12 @@ import XCTest
 class E2ECase: XCTestCase {
     struct Problem: Error, CustomStringConvertible { let description: String }
 
-    /// The app that must be in front for a tap or a picture. Point it at another app while a step is meant to be there.
-    var app = XCUIApplication()
+    /// The app that must be in front for a tap or a picture; every test sets it first. Point it at another app while a
+    /// step is meant to be there. No default: a plain `XCUIApplication()` crashes in a runner without a target app.
+    var app: XCUIApplication!
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     private var number = 0
+    private var running: String?
     private var shots: [[String: Any]] = []
     private var seen: [String] = []
     /// Only touched on the main thread, where XCTest runs a UI test and records its issues.
@@ -34,7 +37,10 @@ class E2ECase: XCTestCase {
         attach(XCTAttachment(string: "start"), "start")
     }
 
-    override func tearDown() async throws { attach(XCTAttachment(string: "end"), "end") }
+    /// XCTest can abort a test in the middle of a step: that step is a FAIL, and without an end mark the rest is BLOCKED.
+    override func tearDown() async throws {
+        if let running { result(running) } else { attach(XCTAttachment(string: "end"), "end") }
+    }
 
     nonisolated override func record(_ issue: XCTIssue) {
         problems.append(issue.compactDescription)
@@ -43,11 +49,17 @@ class E2ECase: XCTestCase {
 
     func step(_ title: String, _ body: () throws -> Void) {
         number += 1
+        running = title
         (shots, seen, problems) = ([], [], [])
         do { try body() } catch { XCTFail("\(error)") }
         Thread.sleep(forTimeInterval: 0.6)  // the last change settles before its picture
         do { try shot("After") } catch { XCTFail("no After picture: \(error)") }
         if !problems.isEmpty, app.state == .runningForeground { attach(XCTAttachment(string: app.debugDescription), "tree") }
+        result(title)
+        running = nil
+    }
+
+    private func result(_ title: String) {
         let result: [String: Any] = [
             "at": Date().timeIntervalSince1970, "title": title, "status": problems.isEmpty ? "PASS" : "FAIL",
             "proof": (problems + seen).joined(separator: "\n"), "shots": shots,
@@ -56,24 +68,34 @@ class E2ECase: XCTestCase {
         attach(XCTAttachment(string: String(decoding: json, as: UTF8.self)), "result")
     }
 
-    func tap(_ element: XCUIElement) throws {
+    /// Anything with these words, whatever its type: a web page's list options and menu rows are rarely buttons or texts.
+    func words(_ words: String) -> XCUIElement { app.descendants(matching: .any)[words] }
+
+    func tap(_ found: XCUIElement) throws {
+        let element = found.firstMatch  // the same words twice, as web controls have them, would abort the whole test
         try reach(element)
         try shot("Before", element)
-        element.tap()
+        // In a web view `element.tap()` can land beside a small button: press the middle of its box, as a finger would.
+        if web { element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() } else { element.tap() }
     }
 
     func type(_ text: String, into field: XCUIElement) throws {
         try tap(field)
-        field.typeText(text)
+        field.firstMatch.typeText(text)
     }
 
     /// The proof of a step: this is on screen.
-    func see(_ element: XCUIElement, timeout: TimeInterval = 10) throws {
+    func see(_ found: XCUIElement, timeout: TimeInterval = 10) throws {
+        let element = found.firstMatch
         guard element.waitForExistence(timeout: timeout) else { throw Problem(description: "never on screen: \(element)") }
+        // It also exists further down the page: bring it into the picture.
+        for _ in 0..<6 where !element.frame.intersects(app.frame) { try scroll(to: element) }
+        guard element.frame.intersects(app.frame) else { throw Problem(description: "exists, but never came on screen: \(element)") }
         seen.append("On screen: \(element.label)")
     }
 
-    func gone(_ element: XCUIElement, timeout: TimeInterval = 10) throws {
+    func gone(_ found: XCUIElement, timeout: TimeInterval = 10) throws {
+        let element = found.firstMatch
         let words = "\(element)"
         let until = Date().addingTimeInterval(timeout)
         while element.exists {
@@ -91,12 +113,27 @@ class E2ECase: XCTestCase {
         choice.tap()
     }
 
+    private func scroll(to element: XCUIElement) throws {
+        try calm()
+        if element.exists, element.frame.midY < app.frame.minY { app.swipeDown() } else { app.swipeUp() }
+    }
+
+    private var web: Bool { app.webViews.firstMatch.exists }
+
+    /// A web view calls words inside a control "not hittable", so there it is: the middle on screen and not under the keyboard.
+    private func reachable(_ element: XCUIElement) -> Bool {
+        guard element.exists else { return false }
+        guard web else { return element.isHittable }
+        let middle = CGPoint(x: element.frame.midX, y: element.frame.midY)
+        let keyboard = app.keyboards.firstMatch
+        return app.frame.contains(middle) && !(keyboard.exists && keyboard.frame.contains(middle))
+    }
+
     private func reach(_ element: XCUIElement) throws {
-        if element.waitForExistence(timeout: 10), element.isHittable { return }
+        if element.waitForExistence(timeout: 10), reachable(element) { return }
         for _ in 0..<6 {
-            try calm()
-            app.swipeUp()
-            if element.exists, element.isHittable { return }
+            try scroll(to: element)
+            if reachable(element) { return }
         }
         throw Problem(description: element.exists ? "on screen but cannot be tapped: \(element)" : "never on screen: \(element)")
     }

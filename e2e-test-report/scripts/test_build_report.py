@@ -213,7 +213,15 @@ def check_mobile_steps(tmp):
     nodes = parse('<hierarchy>' + node('[0,0][100,200]', click='true') + node('[10,10][90,50]', click='true')
                   + node('[20,20][60,40]', 'Save &amp; close') + node('[0,0][0,0]', 'Hidden') + '</hierarchy>')
     assert pick(nodes, 'Save & close')['box'] == (10, 10, 90, 50), 'the smallest clickable box around the words'
+    twice = parse('<hierarchy>' + node('[0,0][100,200]', click='true') + node('[10,10][90,30]', 'Sign in')
+                  + node('[10,40][90,60]', 'Email') + node('[10,80][90,120]', click='true') + node('[20,90][60,110]', 'Sign in') + '</hierarchy>')
+    assert pick(twice, 'Sign in')['box'] == (10, 80, 90, 120), 'the button, not the heading with the same words'
+    options = parse('<hierarchy>' + node('[0,0][100,90]', click='true') + node('[0,0][100,30]', 'Small')
+                    + node('[0,60][100,90]', 'Large') + node('[5,65][6,66]', 'Large', click='true') + '</hierarchy>')
+    assert pick(options, 'Large')['box'] == (0, 60, 100, 90), 'a list that is clickable as a whole: the option, not the list or its 1 px input'
     assert pick(nodes, 'Save') is None and pick(nodes, 'Save', contains=True) and pick(nodes, 'Hidden') is None
+    secret = parse('<hierarchy><node text="hunter2" content-desc="Password" class="V" password="true" bounds="[0,0][9,9]"/></hierarchy>')
+    assert secret[0]['words'] == ['Password'], 'what was typed into a password field never reaches a report'
     assert shell_text("it's $5 & up") == "it\\'s%s\\$5%s\\&%sup"
     try:
         shell_text('Añejo')
